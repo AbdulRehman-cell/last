@@ -1,0 +1,77 @@
+name: CI/CD - Static Site Deploy to Render
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate & Test Static Site
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check required files exist
+        run: |
+          set -e
+          for f in index.html styles.css script.js; do
+            if [ ! -f "$f" ]; then
+              echo "Missing required file: $f"
+              exit 1
+            fi
+          done
+          echo "All required files present."
+
+      - name: Lint HTML (basic syntax check)
+        uses: docker://pipelinecomponents/html-validate:0.10.2
+        continue-on-error: true
+        with:
+          args: "**/*.html"
+
+      - name: Build Docker image (validation only, not pushed)
+        run: docker build -t static-site-ci:${{ github.sha }} .
+
+      - name: Smoke test container
+        run: |
+          docker run -d --name ci-test -p 8080:8080 static-site-ci:${{ github.sha }}
+          for i in $(seq 1 10); do
+            if curl -fs http://localhost:8080/healthz; then
+              echo "Health check passed."
+              exit 0
+            fi
+            echo "Waiting for container to be healthy... ($i)"
+            sleep 2
+          done
+          echo "Health check failed."
+          docker logs ci-test
+          exit 1
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f ci-test || true
+
+  deploy:
+    name: Deploy to Render
+    needs: validate
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Trigger Render Deploy Hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "ERROR: RENDER_DEPLOY_HOOK_URL secret is not set."
+            exit 1
+          fi
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+          echo "Deploy triggered successfully."

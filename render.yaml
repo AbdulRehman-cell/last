@@ -1,0 +1,50 @@
+# Render Blueprint — static site deployment (no server-side runtime needed)
+# Docs: https://render.com/docs/static-sites
+services:
+  - type: web
+    name: company-static-site
+    runtime: static
+    plan: free
+    buildCommand: "echo 'No build step required — plain static HTML/CSS/JS'"
+    staticPublishPath: .
+    pullRequestPreviewsEnabled: true
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=2592000, immutable
+    routes:
+      - type: rewrite
+        source: /healthz
+        destination: /index.html
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: SITE_ENV
+        value: production
+
+# ---------------------------------------------------------------------------
+# ALTERNATIVE: Docker-based web service on Render (if you prefer the
+# containerized nginx build instead of Render's native static hosting).
+# Uncomment below and remove the "static" service above if you want this path.
+# ---------------------------------------------------------------------------
+# services:
+#   - type: web
+#     name: company-static-site-docker
+#     runtime: docker
+#     dockerfilePath: ./Dockerfile
+#     dockerContext: .
+#     plan: free
+#     healthCheckPath: /healthz
+#     envVars:
+#       - key: SITE_ENV
+#         value: production
